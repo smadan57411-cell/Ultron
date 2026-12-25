@@ -1,0 +1,166 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ultron</title><style>
+body{margin:0;background:#0a0507;color:#ffd9d9;font:16px system-ui;display:flex;flex-direction:column;height:100dvh}
+h1{text-align:center;color:#ff3b3b;letter-spacing:.4em;margin:12px;text-shadow:0 0 14px #ff1a1a}
+#log{flex:1;overflow:auto;padding:12px}
+.m{white-space:pre-wrap;margin:8px 0;padding:10px;border-radius:10px;border:1px solid #5a1a1a;overflow-wrap:anywhere}
+.u{background:#2a0d10;margin-left:15%}
+form{display:flex;gap:6px;padding:10px}
+input{flex:1;min-width:0;background:#160a0c;color:#fff;border:1px solid #a22;border-radius:10px;padding:12px;font:inherit}
+button,select{background:#a81818;color:#fff;border:0;border-radius:10px;padding:0 12px;font:inherit}
+</style></head><body><h1>ULTRON</h1><div id="log"></div>
+<button type="button" id="hf" style="margin:0 10px;padding:12px">Hands-free: OFF</button><form id="f"><select id="lang"><option value="en-IN">EN</option><option value="hi-IN">HI</option></select>
+<button type="button" id="mic" aria-label="Speak">&#127908;</button>
+<input id="q" placeholder="Type a command" autocomplete="off"><button>Go</button></form><script>
+const $=i=>document.getElementById(i);
+const TEMPLATES={attendance:["Date","Name","In Time","Out Time","Status"],expense:["Date","Item","Category","Amount","Paid By"],tasks:["Date","Task","Owner","Due Date","Status"]};
+const HELP=`Commands:
+open whatsapp (or any app name)
+excel file banao
+Hands-free ON: say "Ultron, ..." 
+search petrol price
+call 9876543210
+message 9876543210 I will be late
+new sheet attendance  (or expense, tasks)
+new sheet sales columns Date, Item, Qty, Rate
+add today, Tea, Office, 120, Ravi
+  (by voice say "next" between values)
+total amount
+delete last row
+show sheet / list sheets / use sheet expense
+save excel
+time`;
+const HINDI={"ओपन":"open","खोलो":"kholo","खोल":"kholo","करो":"karo","माय":"my","मेरा":"my","मेरी":"my","व्हाट्सएप":"whatsapp","व्हाट्सऐप":"whatsapp","व्हाट्सअप":"whatsapp","वॉट्सऐप":"whatsapp","वाट्सएप":"whatsapp","यूट्यूब":"youtube","कैमरा":"camera","सेटिंग":"settings","सेटिंग्स":"settings","क्रोम":"chrome","जीमेल":"gmail","मैप":"maps","मैप्स":"maps"};
+const load=()=>JSON.parse(Phone.load()||'{"sheets":{},"current":null}');
+const save=d=>Phone.save(JSON.stringify(d));
+const split=t=>t.split(/,|\bcomma\b|\bnext\b/i).map(v=>v.trim());
+const cleanOpen=low=>low.split(/\s+/).map(w=>HINDI[w]||w).join(' ').replace(/['’]/g,'').replace('whats app','whatsapp').replace('you tube','youtube').split(' ').filter(w=>!['my','mera','meri','the','app'].includes(w)).join(' ');
+const num=v=>/^-?(0|[1-9]\d{0,8})(\.\d+)?$/.test(v.trim())?Number(v):null;
+const colName=i=>{let s='';for(i++;i;i=Math.floor((i-1)/26))s=String.fromCharCode(65+(i-1)%26)+s;return s};
+const esc=s=>s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const cell=(ref,v,st=0)=>num(v)!==null?`<c r="${ref}" s="${st}"><v>${num(v)}</v></c>`:`<c r="${ref}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
+
+function workbook(title,sheet){
+  const rows=['<row r="1">'+sheet.columns.map((c,i)=>cell(colName(i)+'1',c,1)).join('')+'</row>'];
+  sheet.rows.forEach((r,n)=>rows.push(`<row r="${n+2}">`+r.map((v,i)=>cell(colName(i)+(n+2),v)).join('')+'</row>'));
+  if(sheet.totals.length&&sheet.rows.length){
+    const r=sheet.rows.length+2, cells=sheet.totals.includes(0)?[]:[cell('A'+r,'TOTAL',1)];
+    [...sheet.totals].sort((a,b)=>a-b).forEach(i=>{const L=colName(i);cells.push(`<c r="${L}${r}" s="1"><f>SUM(${L}2:${L}${r-1})</f></c>`)});
+    rows.push(`<row r="${r}">${cells.join('')}</row>`);
+  }
+  const ns="http://schemas.openxmlformats.org/spreadsheetml/2006/main", rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships", pk="http://schemas.openxmlformats.org/package/2006", ct="application/vnd.openxmlformats-officedocument.spreadsheetml";
+  const head='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', name=esc(title.replace(/[\[\]:*?\/\\']/g,' ').slice(0,31));
+  return {"[Content_Types].xml":head+`<Types xmlns="${pk}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${ct}.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${ct}.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${ct}.styles+xml"/></Types>`,
+"_rels/.rels":head+`<Relationships xmlns="${pk}/relationships"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+"xl/workbook.xml":head+`<workbook xmlns="${ns}" xmlns:r="${rel}"><sheets><sheet name="${name}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+"xl/_rels/workbook.xml.rels":head+`<Relationships xmlns="${pk}/relationships"><Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${rel}/styles" Target="styles.xml"/></Relationships>`,
+"xl/styles.xml":head+`<styleSheet xmlns="${ns}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2"><xf/><xf fontId="1" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
+"xl/worksheets/sheet1.xml":head+`<worksheet xmlns="${ns}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="${sheet.columns.length}" width="18" customWidth="1"/></cols><sheetData>${rows.join("")}</sheetData></worksheet>`};
+}
+const two=n=>String(n).padStart(2,'0');
+function handle(text){
+  let t=text.trim().replace(/[.?!।]+$/,'').replace(/^(?:(?:hello|hey|hi|हेलो|हैलो|हे)[,\s]+)?(?:ultron|अल्ट्रॉन|अल्ट्रोन)(?![\w\u0900-\u097f])[,\s]*/i,'')||'hello';
+  const low=t.toLowerCase(), d=load(), sheet=d.sheets[d.current], now=new Date();
+  const today=`${two(now.getDate())}-${two(now.getMonth()+1)}-${now.getFullYear()}`;
+  let m;
+  const xl=low.replace(/एक्सेल/g,'excel').replace(/फाइल|फ़ाइल/g,'file').replace(/बनाओ|बनाना|बना दो/g,'banao').replace(/शीट/g,'sheet');
+  if(/^(?:(?:create|make|new) (?:an? |new )?excel(?: file| sheet)?|(?:new |nayi |ek )*excel(?: file| sheet)?(?: banao| banana hai| bana do| banado)|create (?:a )?(?:new )?file)$/.test(xl)){
+    d.pending=true;save(d);
+    return 'Excel file banate hain. Column ke naam batao, jaise:\nDate, Name, Work, Amount\n(Bolte waqt beech mein "next" bolo.) Ya likho: attendance, expense, tasks. Rokne ke liye: cancel';
+  }
+  if(d.pending){
+    delete d.pending;
+    if(['cancel','stop','रद्द'].includes(low)){save(d);return 'Theek hai, cancel kar diya.'}
+    const cols=Object.hasOwn(TEMPLATES,low)?TEMPLATES[low]:split(t).filter(Boolean);
+    if(cols.length>1){
+      let name=Object.hasOwn(TEMPLATES,low)?low:'office', k=2;
+      const base=name; while(Object.hasOwn(d.sheets,name))name=`${base} ${k++}`;
+      d.sheets[name]={columns:cols,rows:[],totals:[]};d.current=name;save(d);
+      return `'${name}' sheet ban gayi: ${cols.join(', ')}\nAb row bharo: add ${cols.map((c,i)=>'value'+(i+1)).join(', ')}\nPhir likho: save excel`;
+    }
+    save(d);
+  }
+  if(/\b(tumhara|aapka|your) (naam|name)\b/.test(low))return 'Mera naam Ultron hai.';
+  if(['kaise ho','how are you'].includes(low))return 'Main theek hoon. Boliye, kya karna hai?';
+  if(['help','commands','kya kar sakte ho','tum kya kar sakte ho','what can you do'].includes(low))return HELP;
+  if(['hi','hello','hey'].includes(low))return 'Ultron ready. Say help to see commands.';
+  if(['time','date','what is the time',"what's the time"].includes(low))return now.toLocaleString('en-IN');
+  if((m=cleanOpen(low).match(/^(?:open (?!sheet )(.+)|(.+) (?:kholo|open karo))$/))){
+    const want=(m[1]||m[2]).trim(), got=Phone.openApp(want);
+    return got?'Opening '+got:`I could not find an app called '${want}'.`;
+  }
+  if((m=t.match(/^search (.+)$/i)))return Phone.openUrl('https://www.google.com/search?q='+encodeURIComponent(m[1]))?'Searching '+m[1]:'Could not open the browser.';
+  if((m=low.match(/^call (\+?\d[\d\s-]{2,})$/))){const n=m[1].replace(/[\s-]/g,'');return Phone.openUrl('tel:'+n)?`Dialer opened for ${n}. Tap call.`:'Could not open the dialer.'}
+  if((m=t.match(/^(?:message|whatsapp) (\+?\d[\d -]{8,}\d) (.+)$/i))){
+    let n=m[1].replace(/\D/g,''); if(n.length===10)n='91'+n;
+    return Phone.openUrl(`https://wa.me/${n}?text=${encodeURIComponent(m[2])}`)?'Message is ready. Tap send.':'Could not open WhatsApp.';
+  }
+  if((m=t.match(/^new sheet (.+?)(?: columns? (.+))?$/i))){
+    const name=m[1].trim().toLowerCase();
+    if(Object.hasOwn(d.sheets,name)){d.current=name;save(d);return `'${name}' already exists, so I opened it.`}
+    const cols=m[2]?split(m[2]).filter(Boolean):(Object.hasOwn(TEMPLATES,name)?TEMPLATES[name]:null);
+    if(!cols||!cols.length)return `Tell me the columns: new sheet ${name} columns Date, Item, Amount`;
+    d.sheets[name]={columns:cols,rows:[],totals:[]};d.current=name;save(d);
+    return `Created '${name}' with columns: ${cols.join(', ')}`;
+  }
+  if(low==='list sheets')return Object.keys(d.sheets).join(', ')||'No sheets yet.';
+  if((m=low.match(/^(?:(?:use|open) sheet|use) (.+)$/))){
+    if(!Object.hasOwn(d.sheets,m[1]))return `No sheet called '${m[1]}'.`;
+    d.current=m[1];save(d);return `Using '${m[1]}'.`;
+  }
+  const saving=['save excel','export','excel save','excel save karo','save excel karo'].includes(low);
+  if((saving||/^(add |total |delete last row|undo|show sheet)/.test(low))&&!sheet)return 'Make a sheet first, for example: new sheet expense';
+  if((m=t.match(/^add (?:row )?(.+)$/i))){
+    const n=sheet.columns.length, vals=split(m[1]).map(v=>v.toLowerCase()==='today'?today:v);
+    if(vals.length>n)return `Too many values. This sheet has ${n} columns: ${sheet.columns.join(', ')}`;
+    sheet.rows.push(vals.concat(Array(n-vals.length).fill('')));save(d);
+    return `Added row ${sheet.rows.length}: ${vals.join(' | ')}`;
+  }
+  if((m=low.match(/^total (.+)$/))){
+    const i=sheet.columns.findIndex(c=>c.toLowerCase()===m[1]);
+    if(i<0)return `No column '${m[1]}'. Columns: ${sheet.columns.join(', ')}`;
+    if(!sheet.totals.includes(i)){sheet.totals.push(i);save(d)}
+    const skipped=sheet.rows.filter(r=>r[i]&&num(r[i])===null).length;
+    const sum=sheet.rows.reduce((a,r)=>a+(num(r[i])||0),0);
+    return `Total ${sheet.columns[i]}: ${Math.round(sum*100)/100}`+(skipped?` (${skipped} non-number cells left out)`:'');
+  }
+  if(low==='delete last row'||low==='undo'){
+    if(!sheet.rows.length)return 'The sheet is empty.';
+    const r=sheet.rows.pop();save(d);return 'Deleted: '+r.join(' | ');
+  }
+  if(low==='show sheet')return `${d.current} (${sheet.rows.length} rows)\n`+[sheet.columns,...sheet.rows.slice(-15)].map(r=>r.join(' | ')).join('\n');
+  if(saving){
+    const safe=d.current.replace(/[^\p{L}\p{M}\p{N} _-]/gu,'').trim()||'sheet';
+    const file=`${safe}_${today}_${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}.xlsx`;
+    return Phone.saveExcel(file,JSON.stringify(workbook(d.current,sheet)))?`Saved ${file} in your Downloads folder`:'Could not save the Excel file.';
+  }
+  const bare=cleanOpen(low);
+  if(['whatsapp','youtube','chrome','gmail','maps','camera','settings','paytm','phonepe','instagram','facebook'].includes(bare)){
+    const got=Phone.openApp(bare); if(got)return 'Opening '+got;
+  }
+  return "I didn't understand that. Say help to see commands.";
+}
+function show(t,c){const d=document.createElement('div');d.className='m '+(c||'');d.textContent=t;$('log').append(d);d.scrollIntoView()}
+function send(text,voice){
+  if(!text.trim())return; show(text,'u');
+  let a; try{a=handle(text)}catch(e){a='Error: '+e.message}
+  show(a); if(voice)Phone.speak(a.slice(0,200));
+}
+$('f').onsubmit=e=>{e.preventDefault();send($('q').value);$('q').value=''};
+let handsOn=false, awake=0;
+function handsState(on){
+  if(on!==handsOn)show(on?'Hands-free ON. Bolo: "Ultron, WhatsApp kholo"':'Hands-free OFF.');
+  handsOn=on; $('hf').textContent='Hands-free: '+(on?'ON':'OFF');
+}
+$('hf').onclick=()=>Phone.handsFree(!handsOn,$('lang').value);
+$('lang').onchange=()=>{if(handsOn)Phone.handsFree(true,$('lang').value)};
+function heard(text){
+  const m=text.match(/(ultron|ultran|altron|अल्ट्रॉन|अल्ट्रोन|अल्ट्रॉन|अल्ट्रान)[,.\s]*/i);
+  if(m){
+    const rest=text.slice(m.index+m[0].length).trim();
+    if(rest){awake=0;send(rest,true)}
+    else{awake=Date.now()+10000;show('Haan, boliye.');Phone.speak('Haan, boliye')}
+  }else if(Date.now()<awake||load().pending){awake=0;send(text,true)}
+}
+$('mic').onclick=()=>Phone.listen($('lang').value);
+show('Ultron ready. Type help to see commands.');
+</script></body></html>
